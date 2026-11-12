@@ -1,0 +1,21 @@
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 20 || true
+        - yarn install --frozen-lockfile
+    build:
+      commands:
+        # Amplify Console env vars ko .env.production me likho taaki Next.js build + server runtime dono me mile
+        - env | grep -E '^(APP_NAME|BASE_URL|DB_HOST|DB_NAME|DB_PASS|DB_USER|JWT_EXPIRES_IN|JWT_SECRET|SMTP_FROM_EMAIL|SMTP_FROM_NAME|SMTP_HOST|SMTP_PASS|SMTP_PORT|SMTP_USER|WHATSAPP_API_KEY|WHATSAPP_API_URL|WHATSAPP_CAMPAIGN_ID|WHATSAPP_MEDIA_FILENAME|WHATSAPP_MEDIA_URL|WHATSAPP_SOURCE|WHATSAPP_USER_NAME|CUSTOM_KEY)=' > .env.production || true
+        - echo "Env keys written:" && cut -d= -f1 .env.production
+        - yarn build
+  artifacts:
+    baseDirectory: .next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*
