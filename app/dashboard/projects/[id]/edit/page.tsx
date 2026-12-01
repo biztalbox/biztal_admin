@@ -26,6 +26,7 @@ export default function EditProjectPage() {
   const [project, setProject] = useState<any>(null);
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
   const [servicesDraft, setServicesDraft] = useState<ServicesDraftState>({});
+  const [showServiceErrors, setShowServiceErrors] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -120,6 +121,8 @@ export default function EditProjectPage() {
 
     const v = validateServicesDraft(catalog, servicesDraft);
     if (v) {
+      setShowServiceErrors(false);
+      setTimeout(() => setShowServiceErrors(true), 0);
       toast.error(v);
       return;
     }
@@ -338,12 +341,17 @@ export default function EditProjectPage() {
           <div className="md:col-span-2 pt-2 border-t border-gray-100 mt-2">
             <label className="block text-base font-semibold text-gray-800 mb-3">Services</label>
             {catalogLoading ? (
-              <p className="text-sm text-gray-500">Loading services catalog…</p>
+              <div className="space-y-2 animate-pulse">
+                <div className="h-9 rounded-lg bg-gray-100" />
+                <div className="h-12 rounded-lg bg-gray-100" />
+                <div className="h-12 rounded-lg bg-gray-100" />
+              </div>
             ) : (
               <ProjectServicesForm
                 catalog={catalog}
                 value={servicesDraft}
                 onChange={setServicesDraft}
+                showErrors={showServiceErrors}
               />
             )}
           </div>

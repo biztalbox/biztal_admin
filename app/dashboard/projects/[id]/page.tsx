@@ -211,58 +211,58 @@ export default function ProjectViewPage() {
       </div>
 
       <div className="bg-white rounded-lg shadow-md border border-gray-100 overflow-hidden">
-          <div className="p-6 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
-            <h2 className="text-xl font-bold text-gray-800 flex items-center">
-              <Layers className="mr-2 text-blue-600" size={24} />
-              Services &amp; deliverables
-            </h2>
-          </div>
-          <div className="p-6 space-y-8">
-            {servicesDetail.length === 0 ? (
-              <p className="text-gray-600 text-sm">
-                No services selected for this project yet. Use Edit to add services and counts.
-              </p>
-            ) : (
-              servicesDetail.map((svc) => (
-                <div key={svc.service_id} className="space-y-3">
-                  <h3 className="text-lg font-semibold text-gray-800 border-b border-gray-100 pb-2">
-                    {svc.service_name}
-                  </h3>
+        <div className="px-5 py-3 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-gray-800 flex items-center">
+            <Layers className="mr-2 text-blue-600" size={20} />
+            Services &amp; deliverables
+          </h2>
+          {servicesDetail.length > 0 && (
+            <span className="text-xs px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 font-medium">
+              {servicesDetail.length} service{servicesDetail.length === 1 ? '' : 's'} ·{' '}
+              {servicesDetail.reduce((n, sv) => n + sv.lines.length, 0)} deliverables
+            </span>
+          )}
+        </div>
+        <div className="p-4">
+          {servicesDetail.length === 0 ? (
+            <p className="text-gray-600 text-sm">
+              No services selected yet. Use Edit to add services and deliverables.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {servicesDetail.map((svc) => (
+                <div key={svc.service_id} className="rounded-lg border border-gray-200 overflow-hidden">
+                  <div className="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-200">
+                    <h3 className="text-sm font-semibold text-gray-800">{svc.service_name}</h3>
+                    <span className="text-xs text-gray-500">
+                      {svc.lines.length} deliverable{svc.lines.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
                   {svc.lines.length === 0 ? (
-                    <p className="text-sm text-gray-500">
-                      Service included with no specific deliverable lines.
-                    </p>
+                    <p className="px-3 py-2 text-xs text-gray-500">Included, no specific deliverables.</p>
                   ) : (
-                    <div className="overflow-x-auto rounded-lg border border-gray-200">
-                      <table className="min-w-full text-sm">
-                        <thead className="bg-gray-50 text-gray-600">
-                          <tr>
-                            <th className="text-left font-semibold px-4 py-2">Deliverable</th>
-                            <th className="text-left font-semibold px-4 py-2 w-28">Quantity</th>
-                            <th className="text-left font-semibold px-4 py-2">Remarks</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {svc.lines.map((line) => (
-                            <tr key={line.matrix_item_id} className="bg-white">
-                              <td className="px-4 py-2 text-gray-800">{line.label}</td>
-                              <td className="px-4 py-2 font-medium text-gray-900">{line.quantity}</td>
-                              <td className="px-4 py-2 text-gray-700">
-                                {line.remarks && line.remarks.trim() !== ''
-                                  ? line.remarks
-                                  : '—'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <ul className="divide-y divide-gray-100">
+                      {svc.lines.map((line) => (
+                        <li key={line.matrix_item_id} className="px-3 py-1.5 text-sm">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-gray-800">{line.label}</span>
+                            <span className="shrink-0 font-semibold text-gray-900 bg-gray-100 rounded px-2 py-0.5 text-xs">
+                              × {line.quantity}
+                            </span>
+                          </div>
+                          {line.remarks && line.remarks.trim() !== '' && (
+                            <p className="text-xs text-gray-500 mt-0.5">{line.remarks}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
+      </div>
     </div>
   );
 }

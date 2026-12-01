@@ -75,94 +75,72 @@ export default function InvoiceGstSection({
     });
   };
 
+  const amountNum = parseFloat(amount) || 0;
+  const discountNum = parseFloat(discount) || 0;
+  const isInter = value.gst_mode === 'INTER';
+
+  const rateField = (label: string, field: 'sgst_igst_percent' | 'cgst_percent', val: string) => (
+    <div className="w-28">
+      <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="number"
+          min={0}
+          step="0.01"
+          value={val}
+          onChange={(e) => handlePercentChange(field, e.target.value)}
+          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        />
+        <span className="text-sm text-gray-500">%</span>
+      </div>
+    </div>
+  );
+
+  const row = (label: string, val: string, strong = false) => (
+    <div className={`flex justify-between ${strong ? 'font-semibold text-gray-900 pt-1.5 mt-1.5 border-t border-gray-300' : 'text-gray-700'}`}>
+      <dt>{label}</dt>
+      <dd>{val}</dd>
+    </div>
+  );
+
   return (
-    <div className="md:col-span-2 rounded-lg border border-blue-100 bg-blue-50/40 p-4 space-y-4">
-      <div>
-        <h3 className="text-base font-semibold text-gray-800">GST breakdown</h3>
-        <p className="text-xs text-gray-600 mt-1">
-          GST is calculated on the invoice amount. Total GST = SGST/IGST + CGST (when applicable).
-        </p>
-      </div>
-
-      <div className="flex flex-wrap gap-3">
-        <label className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm cursor-pointer">
-          <input
-            type="radio"
-            name="gst_mode"
-            checked={value.gst_mode === 'INTRA'}
-            onChange={() => setMode('INTRA')}
-            className="text-blue-600 focus:ring-blue-500"
-          />
-          Intra-state (SGST + CGST)
-        </label>
-        <label className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm cursor-pointer">
-          <input
-            type="radio"
-            name="gst_mode"
-            checked={value.gst_mode === 'INTER'}
-            onChange={() => setMode('INTER')}
-            className="text-blue-600 focus:ring-blue-500"
-          />
-          Inter-state (IGST)
-        </label>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
-          <div className="text-sm font-medium text-gray-800">
-            {value.gst_mode === 'INTER' ? 'IGST' : 'SGST'}
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Rate (%)</label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={value.sgst_igst_percent}
-              onChange={(e) => handlePercentChange('sgst_igst_percent', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div className="text-sm text-gray-700">
-            Amount: <span className="font-semibold">{fmt(totals.sgst_igst_amount)}</span>
-          </div>
-        </div>
-
-        {value.gst_mode === 'INTRA' ? (
-          <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
-            <div className="text-sm font-medium text-gray-800">CGST</div>
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">Rate (%)</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={value.cgst_percent}
-                onChange={(e) => handlePercentChange('cgst_percent', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <div className="text-sm text-gray-700">
-              Amount: <span className="font-semibold">{fmt(totals.cgst_amount)}</span>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-lg border border-dashed border-gray-300 bg-white/60 p-4 flex items-center text-sm text-gray-500">
-            Inter-state invoices use IGST only. CGST is not applied.
-          </div>
-        )}
-      </div>
-
-      <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 flex flex-wrap gap-6 text-sm">
+    <div className="col-span-full grid grid-cols-1 lg:grid-cols-2 gap-5 pt-1">
+      <div className="space-y-4">
         <div>
-          <span className="text-gray-500">Total GST:</span>{' '}
-          <span className="font-semibold text-gray-900">{fmt(totals.tax)}</span>
+          <span className="block text-sm font-medium text-gray-700 mb-1">Tax type</span>
+          <div className="inline-flex rounded-md border border-gray-300 bg-white overflow-hidden text-sm">
+            {(['INTRA', 'INTER'] as GstMode[]).map((m) => (
+              <label
+                key={m}
+                className={`px-3 py-2 cursor-pointer ${
+                  value.gst_mode === m ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="gst_mode"
+                  className="sr-only"
+                  checked={value.gst_mode === m}
+                  onChange={() => setMode(m)}
+                />
+                {m === 'INTRA' ? 'Intra-state (SGST + CGST)' : 'Inter-state (IGST)'}
+              </label>
+            ))}
+          </div>
         </div>
-        <div>
-          <span className="text-gray-500">Grand total (incl. GST − discount):</span>{' '}
-          <span className="font-semibold text-blue-700">{fmt(totals.total_amount)}</span>
+        <div className="flex flex-wrap gap-4">
+          {rateField(isInter ? 'IGST rate' : 'SGST rate', 'sgst_igst_percent', value.sgst_igst_percent)}
+          {!isInter && rateField('CGST rate', 'cgst_percent', value.cgst_percent)}
         </div>
       </div>
+
+      <dl className="rounded-md border border-gray-200 bg-gray-50 px-4 py-3 text-sm">
+        {row('Amount', fmt(amountNum))}
+        {discountNum > 0 && row('Discount', `− ${fmt(discountNum)}`)}
+        {row(isInter ? 'IGST' : 'SGST', fmt(totals.sgst_igst_amount))}
+        {!isInter && row('CGST', fmt(totals.cgst_amount))}
+        {row('Total', fmt(totals.total_amount), true)}
+      </dl>
     </div>
   );
 }

@@ -26,71 +26,63 @@ export default function InvoicePdfExtras({ po_no, po_date, signature_image, onCh
   };
 
   return (
-    <div className="md:col-span-2 pt-2 border-t border-gray-100 space-y-4">
-      <h3 className="text-base font-semibold text-gray-800">Invoice PDF extras</h3>
-      <p className="text-xs text-gray-500">
-        P.O. fields appear below HSN on the PDF. Signature shows at bottom-right when uploaded.
-      </p>
+    <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-4">
+      <div>
+        <label htmlFor="po_no" className="block text-sm font-medium text-gray-700 mb-1">
+          P.O. No. <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <input
+          type="text"
+          id="po_no"
+          name="po_no"
+          value={po_no}
+          onChange={(e) => onChange({ po_no: e.target.value })}
+          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        />
+      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
-          <label htmlFor="po_no" className="block text-sm font-medium text-gray-700 mb-2">
-            P.O. No. <span className="text-gray-400 font-normal">(optional)</span>
-          </label>
+      <div>
+        <label htmlFor="po_date" className="block text-sm font-medium text-gray-700 mb-1">
+          P.O. Date <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <input
+          type="date"
+          id="po_date"
+          name="po_date"
+          value={po_date}
+          onChange={(e) => onChange({ po_date: e.target.value })}
+          className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        />
+      </div>
+
+      <div>
+        <label htmlFor="signature_image" className="block text-sm font-medium text-gray-700 mb-1">
+          Authorized signature <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <div className="flex items-center gap-3">
           <input
-            type="text"
-            id="po_no"
-            name="po_no"
-            value={po_no}
-            onChange={(e) => onChange({ po_no: e.target.value })}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            placeholder="Purchase order number"
+            type="file"
+            id="signature_image"
+            accept="image/png,image/jpeg,image/jpg"
+            onChange={handleSignatureUpload}
+            className="block w-full text-xs text-gray-600 file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
           />
-        </div>
-
-        <div>
-          <label htmlFor="po_date" className="block text-sm font-medium text-gray-700 mb-2">
-            P.O. Date <span className="text-gray-400 font-normal">(optional)</span>
-          </label>
-          <input
-            type="date"
-            id="po_date"
-            name="po_date"
-            value={po_date}
-            onChange={(e) => onChange({ po_date: e.target.value })}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          />
-        </div>
-
-        <div className="md:col-span-2">
-          <label htmlFor="signature_image" className="block text-sm font-medium text-gray-700 mb-2">
-            Authorized signature <span className="text-gray-400 font-normal">(optional)</span>
-          </label>
-          <div className="flex flex-wrap items-start gap-4">
-            <input
-              type="file"
-              id="signature_image"
-              accept="image/png,image/jpeg,image/jpg"
-              onChange={handleSignatureUpload}
-              className="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
-            />
-            {signature_image ? (
-              <div className="flex flex-col items-start gap-2">
-                <img
-                  src={signature_image}
-                  alt="Signature preview"
-                  className="h-16 max-w-[180px] object-contain border border-gray-200 rounded bg-white p-1"
-                />
-                <button
-                  type="button"
-                  onClick={() => onChange({ signature_image: '' })}
-                  className="text-sm text-red-600 hover:text-red-800"
-                >
-                  Remove signature
-                </button>
-              </div>
-            ) : null}
-          </div>
+          {signature_image ? (
+            <div className="flex items-center gap-2 shrink-0">
+              <img
+                src={signature_image}
+                alt="Signature preview"
+                className="h-8 max-w-[90px] object-contain border border-gray-200 rounded bg-white p-0.5"
+              />
+              <button
+                type="button"
+                onClick={() => onChange({ signature_image: '' })}
+                className="text-xs text-red-600 hover:text-red-800"
+              >
+                Remove
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

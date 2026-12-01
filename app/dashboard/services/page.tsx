@@ -11,6 +11,7 @@ type ServiceRow = {
   name: string;
   sort_order: number;
   is_active: boolean;
+  selection_mode?: 'MULTIPLE' | 'SINGLE';
   matrix_items?: unknown[];
 };
 
@@ -36,6 +37,22 @@ export default function ServicesAdminPage() {
       toast.error('Failed to load services');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const changeMode = async (id: string, mode: 'MULTIPLE' | 'SINGLE') => {
+    const prev = services;
+    setServices((list) => list.map((x) => (x.id === id ? { ...x, selection_mode: mode } : x)));
+    try {
+      await axios.put(
+        `/api/services/${id}`,
+        { selection_mode: mode },
+        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+      );
+      toast.success(mode === 'SINGLE' ? 'Now: choose only one deliverable' : 'Now: multiple deliverables allowed');
+    } catch (error: any) {
+      setServices(prev);
+      toast.error(error.response?.data?.error || 'Update failed');
     }
   };
 
@@ -86,6 +103,7 @@ export default function ServicesAdminPage() {
           <thead className="bg-gray-50 text-gray-600 border-b border-gray-200">
             <tr>
               <th className="text-left px-4 py-3 font-semibold">Name</th>
+              <th className="text-left px-4 py-3 font-semibold">Deliverable selection</th>
               <th className="text-left px-4 py-3 font-semibold">Order</th>
               <th className="text-left px-4 py-3 font-semibold">Active</th>
               <th className="text-left px-4 py-3 font-semibold">Deliverables</th>
@@ -95,7 +113,7 @@ export default function ServicesAdminPage() {
           <tbody className="divide-y divide-gray-100">
             {services.length === 0 ? (
               <tr>
-                <td className="px-4 py-8 text-gray-600" colSpan={5}>
+                <td className="px-4 py-8 text-gray-600" colSpan={6}>
                   No services yet. Create one to use on projects.
                 </td>
               </tr>
@@ -103,6 +121,18 @@ export default function ServicesAdminPage() {
               services.map((s) => (
                 <tr key={s.id} className="bg-white hover:bg-gray-50/80">
                   <td className="px-4 py-3 font-medium text-gray-900">{s.name}</td>
+                  <td className="px-4 py-3">
+                    <select
+                      value={s.selection_mode ?? (/influencer/i.test(s.name) ? 'SINGLE' : 'MULTIPLE')}
+                      onChange={(e) => changeMode(s.id, e.target.value as 'MULTIPLE' | 'SINGLE')}
+                      disabled={!s.selection_mode}
+                      title={s.selection_mode ? '' : 'Run database_migrations_service_selection_mode.sql to enable'}
+                      className="px-2 py-1 border border-gray-300 rounded-md text-sm bg-white disabled:bg-gray-100 disabled:text-gray-500"
+                    >
+                      <option value="MULTIPLE">Multiple</option>
+                      <option value="SINGLE">Only one</option>
+                    </select>
+                  </td>
                   <td className="px-4 py-3">{s.sort_order}</td>
                   <td className="px-4 py-3">
                     <span

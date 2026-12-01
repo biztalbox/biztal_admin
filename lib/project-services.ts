@@ -1,6 +1,9 @@
 import type { PoolConnection } from 'mysql2/promise';
 import { query } from '@/lib/db';
 import { generateId } from '@/lib/utils';
+import { isSingleChoiceService } from '@/lib/service-rules';
+
+
 
 export type ProjectServiceLine = {
   matrix_item_id: string;
@@ -122,11 +125,19 @@ export async function syncProjectServicesDeliverables(
     if (!svc.enabled) continue;
 
     const [svcRows] = await conn.execute(
-      'SELECT id FROM services WHERE id = ? AND is_active = 1',
+      'SELECT * FROM services WHERE id = ? AND is_active = 1',
       [svc.service_id]
     );
     if (!Array.isArray(svcRows) || svcRows.length === 0) {
       throw new Error(`Unknown or inactive service: ${svc.service_id}`);
+    }
+
+    const svcRow = (svcRows as any[])[0] ?? {};
+    if (isSingleChoiceService(svcRow)) {
+      const picked = (svc.matrix ?? []).filter((m) => m.enabled).length;
+      if (picked > 1) {
+        throw new Error(`${svcRow.name}: only one deliverable can be selected`);
+      }
     }
 
     await conn.execute(

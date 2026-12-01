@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/middleware';
 import { queryOne, execute } from '@/lib/db';
 import { computeInvoiceGstTotals } from '@/lib/invoice-gst';
+import { sanitizeInvoiceItems } from '@/lib/invoice-items-server';
 import { shouldPrintBankDetails } from '@/lib/company-bank';
 import { ensureCompanyBankSchema } from '@/lib/company-bank-db';
 
@@ -40,14 +41,14 @@ async function handlePut(
       project_id,
       project_ids,
       invoice_number,
-      amount,
+      amount: amountIn,
       discount = 0,
       status,
       due_date,
       issued_date,
       paid_date,
       notes,
-      items,
+      items: itemsIn,
       currency = 'INR',
       currency_symbol = '₹',
       po_no,
@@ -59,12 +60,38 @@ async function handlePut(
       cgst_percent,
     } = body;
 
-    if (!invoice_number || amount === undefined) {
+    if (!invoice_number || amountIn === undefined) {
       return NextResponse.json(
         { success: false, error: 'Invoice number and amount are required' },
         { status: 400 }
       );
     }
+
+    // Lines are the source of truth for the amount when present.
+    // `items` omitted => keep the snapshot already stored on the invoice (never wipe it).
+    let itemsRaw: unknown = itemsIn;
+    if (itemsIn === undefined) {
+      const stored = await queryOne('SELECT items FROM invoices WHERE id = ?', [params.id]);
+      try {
+        const v = (stored as any)?.items;
+        itemsRaw = typeof v === 'string' ? JSON.parse(v) : v;
+      } catch {
+        itemsRaw = undefined;
+      }
+    }
+    const cleanItems = sanitizeInvoiceItems(itemsRaw);
+    if (cleanItems === 'invalid') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid invoice lines' },
+        { status: 400 }
+      );
+    }
+    const items = cleanItems.length > 0 ? cleanItems : undefined;
+    // Explicit lines from the form drive the amount; a kept snapshot does not override the posted amount.
+    const amount =
+      items && itemsIn !== undefined
+        ? String(Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100)
+        : amountIn;
 
     const gst = computeInvoiceGstTotals({
       amount,

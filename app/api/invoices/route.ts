@@ -4,6 +4,7 @@ import { query, queryOne, beginTransaction, commit, rollback } from '@/lib/db';
 import { generateId } from '@/lib/utils';
 import { getInvoicePrefix, getNextInvoiceNumberInTx } from '@/lib/invoice-number';
 import { computeInvoiceGstTotals } from '@/lib/invoice-gst';
+import { sanitizeInvoiceItems } from '@/lib/invoice-items-server';
 import { shouldPrintBankDetails } from '@/lib/company-bank';
 import { ensureCompanyBankSchema } from '@/lib/company-bank-db';
 
@@ -58,13 +59,13 @@ async function handlePost(req: NextRequest, userId: string) {
       client_id,
       project_id,
       project_ids,
-      amount,
+      amount: amountIn,
       discount = 0,
       status = 'DRAFT',
       due_date,
       issued_date,
       notes,
-      items,
+      items: itemsIn,
       currency = 'INR',
       currency_symbol = '₹',
       po_no,
@@ -76,12 +77,25 @@ async function handlePost(req: NextRequest, userId: string) {
       cgst_percent,
     } = body;
 
-    if (!client_id || amount === undefined) {
+    if (!client_id || amountIn === undefined) {
       return NextResponse.json(
         { success: false, error: 'Client ID and amount are required' },
         { status: 400 }
       );
     }
+
+    // Lines are the source of truth for the amount when present.
+    const cleanItems = sanitizeInvoiceItems(itemsIn);
+    if (cleanItems === 'invalid') {
+      return NextResponse.json(
+        { success: false, error: 'Invalid invoice lines' },
+        { status: 400 }
+      );
+    }
+    const items = cleanItems.length > 0 ? cleanItems : undefined;
+    const amount = items
+      ? String(Math.round(items.reduce((s, i) => s + i.amount, 0) * 100) / 100)
+      : amountIn;
 
     const gst = computeInvoiceGstTotals({
       amount,

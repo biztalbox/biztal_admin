@@ -9,6 +9,9 @@ import Link from 'next/link';
 import { downloadInvoicePDF } from '@/lib/pdf';
 import { assembleInvoicePdfData, parseInvoiceItems } from '@/lib/invoice-pdf-assemble';
 import InvoicePdfExtras from '@/components/InvoicePdfExtras';
+import InvoiceLineItems from '@/components/InvoiceLineItems';
+import InvoiceFormSection from '@/components/InvoiceFormSection';
+import { itemsToLines, linesToItems, linesTotal, toggleProjectLine, validateLines, type LineDraft } from '@/lib/invoice-lines';
 import InvoiceBankPrintOption from '@/components/InvoiceBankPrintOption';
 import { shouldPrintBankDetails, type CompanyBankDetails } from '@/lib/company-bank';
 import InvoiceGstSection, { recalcGstTotals, type InvoiceGstFormValues } from '@/components/InvoiceGstSection';
@@ -33,6 +36,7 @@ export default function EditInvoicePage() {
   const [client, setClient] = useState<any>(null);
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
+  const [lines, setLines] = useState<LineDraft[]>([]);
   const [formData, setFormData] = useState({
     project_id: '',
     invoice_number: '',
@@ -76,6 +80,7 @@ export default function EditInvoicePage() {
       if (invoiceRes.data.success) {
         const inv = invoiceRes.data.data;
         setInvoice(inv);
+        setLines(itemsToLines(parseInvoiceItems(inv)));
         const amountNum = parseFloat(inv.amount);
         setGstData({
           gst_mode: normalizeGstMode(inv.gst_mode),
@@ -174,11 +179,52 @@ export default function EditInvoicePage() {
     });
   };
 
+  // Lines drive the amount: keep amount / GST / total in sync (only after the user changes a line).
+  const applyLines = (next: LineDraft[]) => {
+    setLines(next);
+    setFormData((prev) => {
+      if (next.length === 0) return prev;
+      const amount = linesTotal(next).toFixed(2);
+      const totals = recalcGstTotals(amount, prev.discount, gstData);
+      return { ...prev, amount, tax: totals.tax, total_amount: totals.total_amount };
+    });
+  };
+
+  const toggleProject = (project: any, checked: boolean) => {
+    setSelectedProjects((cur) =>
+      checked ? (cur.includes(project.id) ? cur : [...cur, project.id]) : cur.filter((id) => id !== project.id)
+    );
+    // Legacy invoice without saved lines: only change the project link, keep amount as is.
+    if (lines.length === 0 && !checked) return;
+    applyLines(toggleProjectLine(lines, project, checked));
+  };
+
+  // Legacy invoices (created before line snapshots): copy current project prices into editable lines.
+  const freezeFromProjects = () => {
+    let next: LineDraft[] = [];
+    for (const id of selectedProjects) {
+      const pr = projects.find((x) => x.id === id);
+      if (pr) next = toggleProjectLine(next, pr, true);
+    }
+    if (next.length === 0) {
+      toast.error('Select at least one project first');
+      return;
+    }
+    applyLines(next);
+    toast.success('Project prices copied into invoice lines');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!formData.invoice_number || !formData.amount) {
       toast.error('Invoice number and amount are required');
+      return;
+    }
+
+    const lineErr = validateLines(lines);
+    if (lineErr) {
+      toast.error(lineErr);
       return;
     }
 
@@ -189,6 +235,8 @@ export default function EditInvoicePage() {
       const submitData = {
         ...formData,
         ...gstData,
+        // undefined => server keeps whatever is already stored; [] => lines removed on purpose
+        items: lines.length > 0 ? linesToItems(lines) : invoice?.items ? [] : undefined,
         project_id: selectedProjects.length > 0 ? selectedProjects[0] : '',
         project_ids: selectedProjects,
       };
@@ -517,8 +565,8 @@ Thank you and looking forward to continuing our collaboration.`;
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center space-x-4">
           <Link
             href={`/dashboard/clients/${invoice.client_id}`}
@@ -527,15 +575,14 @@ Thank you and looking forward to continuing our collaboration.`;
             <ArrowLeft size={20} />
           </Link>
           <div>
-            <h1 className="text-3xl font-bold text-gray-800">Edit Invoice #{invoice.invoice_number}</h1>
-            <p className="text-gray-600 mt-2">Update invoice details</p>
+            <h1 className="text-2xl font-bold text-gray-800">Edit Invoice #{invoice.invoice_number}</h1>
           </div>
         </div>
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleSendInvoice}
             disabled={sendingInvoice || !client?.email}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {sendingInvoice ? (
               <>
@@ -552,7 +599,7 @@ Thank you and looking forward to continuing our collaboration.`;
           <button
             onClick={handleSendReminder}
             disabled={sendingReminder || !client?.email}
-            className="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {sendingReminder ? (
               <>
@@ -569,7 +616,7 @@ Thank you and looking forward to continuing our collaboration.`;
           <button
             onClick={handleSendOverdueReminder}
             disabled={sendingOverdueReminder || !client?.email}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {sendingOverdueReminder ? (
               <>
@@ -586,7 +633,7 @@ Thank you and looking forward to continuing our collaboration.`;
           <button
             onClick={handleSendWhatsApp}
             disabled={!client?.whatsapp && !client?.phone}
-            className="px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-green-500 text-white rounded-lg hover:bg-green-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
             title="Send on Whatsapp"
           >
             <MessageCircle size={18} />
@@ -594,14 +641,14 @@ Thank you and looking forward to continuing our collaboration.`;
           </button>
           <button
             onClick={handleShowHistory}
-            className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-gray-600 text-white rounded-lg hover:bg-gray-700 flex items-center space-x-2 transition"
           >
             <History size={18} />
           </button>
           <button
             onClick={handleExportPDF}
             disabled={exporting}
-            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {exporting ? (
               <>
@@ -618,7 +665,7 @@ Thank you and looking forward to continuing our collaboration.`;
           <button
             onClick={() => setShowDeleteConfirm(true)}
             disabled={deleting}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             <Trash2 size={18} />
             <span>Delete</span>
@@ -646,7 +693,7 @@ Thank you and looking forward to continuing our collaboration.`;
               <button
                 onClick={handleDelete}
                 disabled={deleting}
-                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+                className="whitespace-nowrap px-3 py-1.5 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
               >
                 {deleting ? (
                   <>
@@ -730,10 +777,10 @@ Thank you and looking forward to continuing our collaboration.`;
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <InvoiceFormSection title="Invoice details">
           <div>
-            <label htmlFor="invoice_number" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="invoice_number" className="block text-sm font-medium text-gray-700 mb-1">
               Invoice Number <span className="text-red-500">*</span>
             </label>
             <input
@@ -743,28 +790,85 @@ Thank you and looking forward to continuing our collaboration.`;
               value={formData.invoice_number}
               onChange={handleChange}
               required
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>
 
           <div>
-            <label htmlFor="projects" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-1">
+              Status
+            </label>
+            <select
+              id="status"
+              name="status"
+              value={formData.status}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="DRAFT">Draft</option>
+              <option value="PENDING">Pending</option>
+              <option value="PAID">Paid</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="issued_date" className="block text-sm font-medium text-gray-700 mb-1">
+              Issued Date
+            </label>
+            <input
+              type="date"
+              id="issued_date"
+              name="issued_date"
+              value={formData.issued_date}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="due_date" className="block text-sm font-medium text-gray-700 mb-1">
+              Due Date
+            </label>
+            <input
+              type="date"
+              id="due_date"
+              name="due_date"
+              value={formData.due_date}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          {formData.status === 'PAID' && (
+            <div>
+              <label htmlFor="paid_date" className="block text-sm font-medium text-gray-700 mb-1">
+                Paid Date
+              </label>
+              <input
+                type="date"
+                id="paid_date"
+                name="paid_date"
+                value={formData.paid_date}
+                onChange={handleChange}
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              />
+            </div>
+          )}
+        </InvoiceFormSection>
+
+        <InvoiceFormSection title="Projects &amp; line items">
+          <div className="col-span-full">
+            <label htmlFor="projects" className="block text-sm font-medium text-gray-700 mb-1">
               Projects (Optional - Select Multiple)
             </label>
             <div className="border border-gray-300 rounded-lg p-2 max-h-40 overflow-y-auto">
               {projects.length > 0 ? (
                 projects.map((project) => (
-                  <label key={project.id} className="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded cursor-pointer">
+                  <label key={project.id} className="flex items-center space-x-2 px-2 py-1 hover:bg-gray-50 rounded cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedProjects.includes(project.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedProjects([...selectedProjects, project.id]);
-                        } else {
-                          setSelectedProjects(selectedProjects.filter(id => id !== project.id));
-                        }
-                      }}
+                      onChange={(e) => toggleProject(project, e.target.checked)}
                       className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                     />
                     <span className="text-sm text-gray-700">{project.name}</span>
@@ -774,15 +878,22 @@ Thank you and looking forward to continuing our collaboration.`;
                 <p className="text-sm text-gray-500 p-2">No projects available</p>
               )}
             </div>
-            {selectedProjects.length > 0 && (
-              <p className="text-xs text-gray-500 mt-1">
-                {selectedProjects.length} project(s) selected
-              </p>
-            )}
           </div>
 
+          <InvoiceLineItems lines={lines} onChange={applyLines} currencySymbol={formData.currency_symbol} />
+          {lines.length === 0 && selectedProjects.length > 0 && (
+            <div className="col-span-full -mt-1 flex flex-wrap items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5">
+              <span>No saved lines — print follows live project data.</span>
+              <button type="button" onClick={freezeFromProjects} className="underline font-medium">
+                Save prices as lines
+              </button>
+            </div>
+          )}
+        </InvoiceFormSection>
+
+        <InvoiceFormSection title="Amount &amp; tax">
           <div>
-            <label htmlFor="currency" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="currency" className="block text-sm font-medium text-gray-700 mb-1">
               Currency
             </label>
             <div className="flex space-x-2">
@@ -806,7 +917,7 @@ Thank you and looking forward to continuing our collaboration.`;
                     currency_symbol: currencyMap[e.target.value] || '₹',
                   });
                 }}
-                className="w-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               >
                 <option value="INR">INR (₹)</option>
                 <option value="USD">USD ($)</option>
@@ -823,22 +934,22 @@ Thank you and looking forward to continuing our collaboration.`;
                   placeholder="Currency Code"
                   value={formData.currency}
                   onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
               ) : (
                 <input
                   type="text"
-                  placeholder="Currency Symbol"
+                  placeholder="₹" title="Currency symbol" aria-label="Currency symbol"
                   value={formData.currency_symbol}
                   onChange={(e) => setFormData({ ...formData, currency_symbol: e.target.value })}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-16 px-2 py-1.5 text-sm text-center border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
               )}
             </div>
           </div>
 
           <div>
-            <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-1">
               Amount <span className="text-red-500">*</span>
             </label>
             <input
@@ -848,14 +959,15 @@ Thank you and looking forward to continuing our collaboration.`;
               value={formData.amount}
               onChange={handleChange}
               required
+              readOnly={lines.length > 0}
               step="0.01"
               min="0"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent read-only:bg-gray-50"
             />
           </div>
 
           <div>
-            <label htmlFor="discount" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="discount" className="block text-sm font-medium text-gray-700 mb-1">
               Discount
             </label>
             <input
@@ -866,7 +978,7 @@ Thank you and looking forward to continuing our collaboration.`;
               onChange={handleChange}
               step="0.01"
               min="0"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>
 
@@ -880,98 +992,11 @@ Thank you and looking forward to continuing our collaboration.`;
               setFormData((prev) => ({ ...prev, tax: totals.tax, total_amount: totals.total_amount }))
             }
           />
+        </InvoiceFormSection>
 
-          <div>
-            <label htmlFor="tax" className="block text-sm font-medium text-gray-700 mb-2">
-              Total GST
-            </label>
-            <input
-              type="number"
-              id="tax"
-              name="tax"
-              value={formData.tax}
-              readOnly
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="total_amount" className="block text-sm font-medium text-gray-700 mb-2">
-              Total Amount
-            </label>
-            <input
-              type="number"
-              id="total_amount"
-              name="total_amount"
-              value={formData.total_amount}
-              readOnly
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 font-semibold"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-2">
-              Status
-            </label>
-            <select
-              id="status"
-              name="status"
-              value={formData.status}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="DRAFT">Draft</option>
-              <option value="PENDING">Pending</option>
-              <option value="PAID">Paid</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="issued_date" className="block text-sm font-medium text-gray-700 mb-2">
-              Issued Date
-            </label>
-            <input
-              type="date"
-              id="issued_date"
-              name="issued_date"
-              value={formData.issued_date}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="due_date" className="block text-sm font-medium text-gray-700 mb-2">
-              Due Date
-            </label>
-            <input
-              type="date"
-              id="due_date"
-              name="due_date"
-              value={formData.due_date}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-
-          {formData.status === 'PAID' && (
-            <div>
-              <label htmlFor="paid_date" className="block text-sm font-medium text-gray-700 mb-2">
-                Paid Date
-              </label>
-              <input
-                type="date"
-                id="paid_date"
-                name="paid_date"
-                value={formData.paid_date}
-                onChange={handleChange}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              />
-            </div>
-          )}
-
-          <div className="md:col-span-2">
-            <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
+        <InvoiceFormSection title="Additional details">
+          <div className="col-span-full">
+            <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-1">
               Notes
             </label>
             <textarea
@@ -979,8 +1004,8 @@ Thank you and looking forward to continuing our collaboration.`;
               name="notes"
               value={formData.notes}
               onChange={handleChange}
-              rows={4}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              rows={2}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>
 
@@ -990,24 +1015,26 @@ Thank you and looking forward to continuing our collaboration.`;
             signature_image={formData.signature_image}
             onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
           />
+        </InvoiceFormSection>
 
+        <InvoiceFormSection title="Payment">
           <InvoiceBankPrintOption
             printBankDetails={formData.print_bank_details}
             onChange={(print_bank_details) => setFormData((prev) => ({ ...prev, print_bank_details }))}
           />
-        </div>
+        </InvoiceFormSection>
 
-        <div className="flex items-center justify-end space-x-4 pt-4 border-t border-gray-200">
+        <div className="flex items-center justify-end gap-3 pb-2">
           <Link
             href={`/dashboard/clients/${invoice.client_id}`}
-            className="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition"
+            className="px-4 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {saving ? (
               <>

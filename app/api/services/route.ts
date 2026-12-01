@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/middleware';
 import { execute, query } from '@/lib/db';
 import { generateId } from '@/lib/utils';
+import { hasSelectionModeColumn, parseSelectionMode } from '@/lib/service-schema';
 
 async function handleGet(req: NextRequest, userId: string) {
   try {
     const services = await query(
-      `SELECT id, name, sort_order, is_active, created_at, updated_at
+      `SELECT *
        FROM services
        ORDER BY sort_order ASC, name ASC`
     );
@@ -66,15 +67,29 @@ async function handlePost(req: NextRequest, userId: string) {
     const is_active =
       body.is_active === undefined || body.is_active === null ? true : Boolean(body.is_active);
 
-    const id = generateId();
-    await execute(
-      `INSERT INTO services (id, name, sort_order, is_active) VALUES (?, ?, ?, ?)`,
-      [id, name, Number.isFinite(sort_order) ? sort_order : 0, is_active ? 1 : 0]
-    );
+    const mode = parseSelectionMode(body.selection_mode) ?? 'MULTIPLE';
+    const supportsMode = await hasSelectionModeColumn();
+    if (!supportsMode && mode === 'SINGLE') {
+      return NextResponse.json(
+        { success: false, error: 'Run database_migrations_service_selection_mode.sql first' },
+        { status: 400 }
+      );
+    }
 
-    const row = (
-      await query(`SELECT id, name, sort_order, is_active FROM services WHERE id = ?`, [id])
-    )[0] as any;
+    const id = generateId();
+    if (supportsMode) {
+      await execute(
+        `INSERT INTO services (id, name, sort_order, is_active, selection_mode) VALUES (?, ?, ?, ?, ?)`,
+        [id, name, Number.isFinite(sort_order) ? sort_order : 0, is_active ? 1 : 0, mode]
+      );
+    } else {
+      await execute(
+        `INSERT INTO services (id, name, sort_order, is_active) VALUES (?, ?, ?, ?)`,
+        [id, name, Number.isFinite(sort_order) ? sort_order : 0, is_active ? 1 : 0]
+      );
+    }
+
+    const row = (await query(`SELECT * FROM services WHERE id = ?`, [id]))[0] as any;
 
     return NextResponse.json({
       success: true,

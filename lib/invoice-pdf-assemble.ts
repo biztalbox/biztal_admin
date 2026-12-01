@@ -16,6 +16,8 @@ export function assembleInvoicePdfData(
 ): InvoiceData {
   const gst = gstBreakdownFromStoredInvoice(invoice);
   const printBankDetails = shouldPrintBankDetails(invoice.print_bank_details);
+  // Invoice lines are a stored snapshot: when present, never fall back to live project data.
+  const hasLines = Array.isArray(options.items) && options.items.length > 0;
   return {
     invoice_number: String(invoice.invoice_number),
     issued_date: invoice.issued_date ? String(invoice.issued_date) : undefined,
@@ -35,8 +37,8 @@ export function assembleInvoicePdfData(
       country: client.country ? String(client.country) : undefined,
       gst_no: client.gst_no ? String(client.gst_no) : undefined,
     },
-    project: options.project ?? null,
-    projects: options.projects && options.projects.length > 0 ? options.projects : undefined,
+    project: hasLines ? null : options.project ?? null,
+    projects: !hasLines && options.projects && options.projects.length > 0 ? options.projects : undefined,
     items: options.items ?? undefined,
     amount: parseFloat(String(invoice.amount ?? 0)),
     tax: gst.tax,

@@ -19,6 +19,7 @@ type ServiceDetail = {
   name: string;
   sort_order: number;
   is_active: boolean;
+  selection_mode?: 'MULTIPLE' | 'SINGLE';
   matrix_items: MatrixItem[];
 };
 
@@ -33,6 +34,7 @@ export default function ServiceDetailPage() {
   const [name, setName] = useState('');
   const [sortOrder, setSortOrder] = useState('0');
   const [isActive, setIsActive] = useState(true);
+  const [selectionMode, setSelectionMode] = useState<'MULTIPLE' | 'SINGLE'>('MULTIPLE');
   const [newLabel, setNewLabel] = useState('');
   const [newSort, setNewSort] = useState('0');
   const [rowSaving, setRowSaving] = useState<Record<string, boolean>>({});
@@ -53,6 +55,9 @@ export default function ServiceDetailPage() {
       setName(data.name);
       setSortOrder(String(data.sort_order ?? 0));
       setIsActive(Boolean(data.is_active));
+      setSelectionMode(
+        data.selection_mode ?? (/influencer/i.test(data.name) ? 'SINGLE' : 'MULTIPLE')
+      );
     } catch {
       toast.error('Failed to load service');
       router.push('/dashboard/services');
@@ -82,6 +87,7 @@ export default function ServiceDetailPage() {
           name: n,
           sort_order: Number.isFinite(so) ? so : 0,
           is_active: isActive,
+          ...(svc?.selection_mode ? { selection_mode: selectionMode } : {}),
         },
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
@@ -197,6 +203,18 @@ export default function ServiceDetailPage() {
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Deliverable selection</label>
+          <select
+            className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white"
+            value={selectionMode}
+            onChange={(e) => setSelectionMode(e.target.value as 'MULTIPLE' | 'SINGLE')}
+          >
+            <option value="MULTIPLE">Multiple — choose any number of deliverables</option>
+            <option value="SINGLE">Single — choose only one deliverable</option>
+          </select>
+          <p className="text-xs text-gray-500 mt-1">Applies when this service is added to a project.</p>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>

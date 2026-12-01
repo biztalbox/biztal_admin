@@ -7,6 +7,9 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, Save } from 'lucide-react';
 import Link from 'next/link';
 import InvoicePdfExtras from '@/components/InvoicePdfExtras';
+import InvoiceLineItems from '@/components/InvoiceLineItems';
+import InvoiceFormSection from '@/components/InvoiceFormSection';
+import { linesToItems, linesTotal, toggleProjectLine, validateLines, type LineDraft } from '@/lib/invoice-lines';
 import InvoiceBankPrintOption from '@/components/InvoiceBankPrintOption';
 import InvoiceGstSection, { recalcGstTotals, type InvoiceGstFormValues } from '@/components/InvoiceGstSection';
 import type { GstMode } from '@/lib/invoice-gst';
@@ -20,6 +23,7 @@ function CreateInvoiceForm() {
   const [clients, setClients] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
+  const [lines, setLines] = useState<LineDraft[]>([]);
   const [formData, setFormData] = useState({
     client_id: clientId || '',
     project_id: '',
@@ -131,10 +135,29 @@ function CreateInvoiceForm() {
     });
   };
 
+  // Lines drive the amount: keep amount / GST / total in sync.
+  const applyLines = (next: LineDraft[], gst: InvoiceGstFormValues = gstData) => {
+    setLines(next);
+    setFormData((prev) => {
+      if (next.length === 0) return prev;
+      const amount = linesTotal(next).toFixed(2);
+      const totals = recalcGstTotals(amount, prev.discount, gst);
+      return { ...prev, amount, tax: totals.tax, total_amount: totals.total_amount };
+    });
+  };
+
+  const toggleProject = (project: any, checked: boolean) => {
+    setSelectedProjects((cur) =>
+      checked ? (cur.includes(project.id) ? cur : [...cur, project.id]) : cur.filter((id) => id !== project.id)
+    );
+    applyLines(toggleProjectLine(lines, project, checked));
+  };
+
   const handleClientChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const clientId = e.target.value;
     setFormData((prev) => ({ ...prev, client_id: clientId, project_id: '' }));
     setSelectedProjects([]); // Clear selected projects when client changes
+    setLines([]);
     if (clientId) {
       fetchProjects(clientId);
     } else {
@@ -150,6 +173,12 @@ function CreateInvoiceForm() {
       return;
     }
 
+    const lineErr = validateLines(lines);
+    if (lineErr) {
+      toast.error(lineErr);
+      return;
+    }
+
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
@@ -157,6 +186,7 @@ function CreateInvoiceForm() {
       const submitData = {
         ...formData,
         ...gstData,
+        items: lines.length > 0 ? linesToItems(lines) : undefined,
         project_id: selectedProjects.length > 0 ? selectedProjects[0] : '',
         project_ids: selectedProjects,
       };
@@ -181,7 +211,7 @@ function CreateInvoiceForm() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex items-center space-x-4">
         <Link
           href={clientId ? `/dashboard/clients/${clientId}` : '/dashboard/clients'}
@@ -190,15 +220,14 @@ function CreateInvoiceForm() {
           <ArrowLeft size={20} />
         </Link>
         <div>
-          <h1 className="text-3xl font-bold text-gray-800">Create Invoice</h1>
-          <p className="text-gray-600 mt-2">Generate a new invoice</p>
+          <h1 className="text-2xl font-bold text-gray-800">Create Invoice</h1>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow p-6 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div>
-            <label htmlFor="client_id" className="block text-sm font-medium text-gray-700 mb-2">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <InvoiceFormSection title="Invoice details">
+          <div className="sm:col-span-2">
+            <label htmlFor="client_id" className="block text-sm font-medium text-gray-700 mb-1">
               Client <span className="text-red-500">*</span>
             </label>
             <select
@@ -208,7 +237,7 @@ function CreateInvoiceForm() {
               onChange={handleClientChange}
               required
               disabled={!!clientId}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100"
             >
               <option value="">Select Client</option>
               {clients.map((client) => (
@@ -220,23 +249,79 @@ function CreateInvoiceForm() {
           </div>
 
           <div>
-            <label htmlFor="projects" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="invoice_number" className="block text-sm font-medium text-gray-700 mb-1">
+              Invoice Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              id="invoice_number"
+              name="invoice_number"
+              value={formData.invoice_number}
+              required
+              readOnly
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md bg-gray-50 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-1">
+              Status
+            </label>
+            <select
+              id="status"
+              name="status"
+              value={formData.status}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              <option value="DRAFT">Draft</option>
+              <option value="PENDING">Pending</option>
+              <option value="PAID">Paid</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="issued_date" className="block text-sm font-medium text-gray-700 mb-1">
+              Issued Date
+            </label>
+            <input
+              type="date"
+              id="issued_date"
+              name="issued_date"
+              value={formData.issued_date}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="due_date" className="block text-sm font-medium text-gray-700 mb-1">
+              Due Date
+            </label>
+            <input
+              type="date"
+              id="due_date"
+              name="due_date"
+              value={formData.due_date}
+              onChange={handleChange}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            />
+          </div>
+        </InvoiceFormSection>
+
+        <InvoiceFormSection title="Projects &amp; line items">
+          <div className="col-span-full">
+            <label htmlFor="projects" className="block text-sm font-medium text-gray-700 mb-1">
               Projects (Optional - Select Multiple)
             </label>
             <div className="border border-gray-300 rounded-lg p-2 max-h-40 overflow-y-auto">
               {projects.length > 0 ? (
                 projects.map((project) => (
-                  <label key={project.id} className="flex items-center space-x-2 p-2 hover:bg-gray-50 rounded cursor-pointer">
+                  <label key={project.id} className="flex items-center space-x-2 px-2 py-1 hover:bg-gray-50 rounded cursor-pointer">
                     <input
                       type="checkbox"
                       checked={selectedProjects.includes(project.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedProjects([...selectedProjects, project.id]);
-                        } else {
-                          setSelectedProjects(selectedProjects.filter(id => id !== project.id));
-                        }
-                      }}
+                      onChange={(e) => toggleProject(project, e.target.checked)}
                       className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                     />
                     <span className="text-sm text-gray-700">{project.name}</span>
@@ -246,15 +331,14 @@ function CreateInvoiceForm() {
                 <p className="text-sm text-gray-500 p-2">No projects available</p>
               )}
             </div>
-            {selectedProjects.length > 0 && (
-              <p className="text-xs text-gray-500 mt-1">
-                {selectedProjects.length} project(s) selected
-              </p>
-            )}
           </div>
 
+          <InvoiceLineItems lines={lines} onChange={applyLines} currencySymbol={formData.currency_symbol} />
+        </InvoiceFormSection>
+
+        <InvoiceFormSection title="Amount &amp; tax">
           <div>
-            <label htmlFor="currency" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="currency" className="block text-sm font-medium text-gray-700 mb-1">
               Currency
             </label>
             <div className="flex space-x-2">
@@ -278,7 +362,7 @@ function CreateInvoiceForm() {
                     currency_symbol: currencyMap[e.target.value] || '₹',
                   });
                 }}
-                className="w-32 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               >
                 <option value="INR">INR (₹)</option>
                 <option value="USD">USD ($)</option>
@@ -295,58 +379,23 @@ function CreateInvoiceForm() {
                   placeholder="Currency Code (e.g., SGD)"
                   value={formData.currency}
                   onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
               )}
               {formData.currency !== 'CUSTOM' && (
                 <input
                   type="text"
-                  placeholder="Currency Symbol"
+                  placeholder="₹" title="Currency symbol" aria-label="Currency symbol"
                   value={formData.currency_symbol}
                   onChange={(e) => setFormData({ ...formData, currency_symbol: e.target.value })}
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-16 px-2 py-1.5 text-sm text-center border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
               )}
             </div>
           </div>
 
           <div>
-            <label htmlFor="invoice_number" className="block text-sm font-medium text-gray-700 mb-2">
-              Invoice Number <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              id="invoice_number"
-              name="invoice_number"
-              value={formData.invoice_number}
-              required
-              readOnly
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              {invoiceNumberLoading ? 'Generating invoice number…' : 'Auto-generated (BINV + Mon + DD + YY + ####)'}
-            </p>
-          </div>
-
-          <div>
-            <label htmlFor="status" className="block text-sm font-medium text-gray-700 mb-2">
-              Status
-            </label>
-            <select
-              id="status"
-              name="status"
-              value={formData.status}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              <option value="DRAFT">Draft</option>
-              <option value="PENDING">Pending</option>
-              <option value="PAID">Paid</option>
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="amount" className="block text-sm font-medium text-gray-700 mb-1">
               Amount <span className="text-red-500">*</span>
             </label>
             <input
@@ -356,14 +405,15 @@ function CreateInvoiceForm() {
               value={formData.amount}
               onChange={handleChange}
               required
+              readOnly={lines.length > 0}
               step="0.01"
               min="0"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent read-only:bg-gray-50"
             />
           </div>
 
           <div>
-            <label htmlFor="discount" className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="discount" className="block text-sm font-medium text-gray-700 mb-1">
               Discount
             </label>
             <input
@@ -374,7 +424,7 @@ function CreateInvoiceForm() {
               onChange={handleChange}
               step="0.01"
               min="0"
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>
 
@@ -388,65 +438,11 @@ function CreateInvoiceForm() {
               setFormData((prev) => ({ ...prev, tax: totals.tax, total_amount: totals.total_amount }))
             }
           />
+        </InvoiceFormSection>
 
-          <div>
-            <label htmlFor="tax" className="block text-sm font-medium text-gray-700 mb-2">
-              Total GST
-            </label>
-            <input
-              type="number"
-              id="tax"
-              name="tax"
-              value={formData.tax}
-              readOnly
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="total_amount" className="block text-sm font-medium text-gray-700 mb-2">
-              Total Amount
-            </label>
-            <input
-              type="number"
-              id="total_amount"
-              name="total_amount"
-              value={formData.total_amount}
-              readOnly
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50 font-semibold"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="issued_date" className="block text-sm font-medium text-gray-700 mb-2">
-              Issued Date
-            </label>
-            <input
-              type="date"
-              id="issued_date"
-              name="issued_date"
-              value={formData.issued_date}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="due_date" className="block text-sm font-medium text-gray-700 mb-2">
-              Due Date
-            </label>
-            <input
-              type="date"
-              id="due_date"
-              name="due_date"
-              value={formData.due_date}
-              onChange={handleChange}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-
-          <div className="md:col-span-2">
-            <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-2">
+        <InvoiceFormSection title="Additional details">
+          <div className="col-span-full">
+            <label htmlFor="notes" className="block text-sm font-medium text-gray-700 mb-1">
               Notes
             </label>
             <textarea
@@ -454,8 +450,8 @@ function CreateInvoiceForm() {
               name="notes"
               value={formData.notes}
               onChange={handleChange}
-              rows={4}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              rows={2}
+              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             />
           </div>
 
@@ -465,24 +461,26 @@ function CreateInvoiceForm() {
             signature_image={formData.signature_image}
             onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
           />
+        </InvoiceFormSection>
 
+        <InvoiceFormSection title="Payment">
           <InvoiceBankPrintOption
             printBankDetails={formData.print_bank_details}
             onChange={(print_bank_details) => setFormData((prev) => ({ ...prev, print_bank_details }))}
           />
-        </div>
+        </InvoiceFormSection>
 
-        <div className="flex items-center justify-end space-x-4 pt-4 border-t border-gray-200">
+        <div className="flex items-center justify-end gap-3 pb-2">
           <Link
             href={clientId ? `/dashboard/clients/${clientId}` : '/dashboard/clients'}
-            className="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition"
+            className="px-4 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition"
           >
             Cancel
           </Link>
           <button
             type="submit"
             disabled={loading}
-            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
+            className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2 transition"
           >
             {loading ? (
               <>

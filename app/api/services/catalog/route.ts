@@ -5,7 +5,7 @@ import { query } from '@/lib/db';
 async function handleGet(req: NextRequest, userId: string) {
   try {
     const services = await query(
-      `SELECT id, name, sort_order FROM services WHERE is_active = 1 ORDER BY sort_order ASC, name ASC`
+      `SELECT * FROM services WHERE is_active = 1 ORDER BY sort_order ASC, name ASC`
     );
 
     const items = await query(
@@ -30,6 +30,7 @@ async function handleGet(req: NextRequest, userId: string) {
       id: s.id,
       name: s.name,
       sort_order: Number(s.sort_order) || 0,
+      selection_mode: s.selection_mode === 'SINGLE' ? 'SINGLE' : s.selection_mode === 'MULTIPLE' ? 'MULTIPLE' : undefined,
       matrix_items: byService.get(s.id) ?? [],
     }));
 

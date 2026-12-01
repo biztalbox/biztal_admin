@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@/lib/middleware';
 import { execute, query, queryOne } from '@/lib/db';
+import { hasSelectionModeColumn, parseSelectionMode } from '@/lib/service-schema';
 
 async function handleGet(
   req: NextRequest,
@@ -10,7 +11,7 @@ async function handleGet(
   const params = await context.params;
   try {
     const row = await queryOne(
-      `SELECT id, name, sort_order, is_active, created_at, updated_at FROM services WHERE id = ?`,
+      `SELECT * FROM services WHERE id = ?`,
       [params.id]
     );
     if (!row) {
@@ -87,6 +88,24 @@ async function handlePut(
       values.push(Boolean(body.is_active) ? 1 : 0);
     }
 
+    if (body.selection_mode !== undefined && body.selection_mode !== null) {
+      const mode = parseSelectionMode(body.selection_mode);
+      if (!mode) {
+        return NextResponse.json(
+          { success: false, error: 'selection_mode must be SINGLE or MULTIPLE' },
+          { status: 400 }
+        );
+      }
+      if (!(await hasSelectionModeColumn())) {
+        return NextResponse.json(
+          { success: false, error: 'Run database_migrations_service_selection_mode.sql first' },
+          { status: 400 }
+        );
+      }
+      updates.push('selection_mode = ?');
+      values.push(mode);
+    }
+
     if (updates.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Nothing to update' },
@@ -98,7 +117,7 @@ async function handlePut(
     await execute(`UPDATE services SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, values);
 
     const row = await queryOne(
-      `SELECT id, name, sort_order, is_active FROM services WHERE id = ?`,
+      `SELECT * FROM services WHERE id = ?`,
       [params.id]
     );
     return NextResponse.json({
